@@ -116,7 +116,7 @@ class TestStorage(unittest.TestCase):
         with self.assertRaises(CorruptedFileError):
             load_catalog(self.filepath)
 
-    def test_atomic_load_on_error(self):
+    def test_atomic_load_on_error_v1(self):
         """Тест атомарности загрузки при ошибке"""
         # создаём каталог с одной деталью
         original_catalog = Catalog()
@@ -187,6 +187,95 @@ class TestStorage(unittest.TestCase):
         self.assertIn("year", item1)
         self.assertIn("manufacturer", item1)
         self.assertIn("weight_kg", item1)
+
+    def test_load_with_version_1_migration(self):
+        """Тест миграции с версии 1 на версию 2"""
+        # данные в формате версии 1
+        data = {
+            "format_version": 1,
+            "items": [
+                {
+                    "part_id": "ENG-001",
+                    "name": "Двигатель",
+                    "category": "Силовая установка",
+                    "year": 2020,
+                }
+            ],
+        }
+
+        with open(self.filepath, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+        # загружаем — должна произойти миграция
+        catalog = load_catalog(self.filepath)
+
+        # проверяем, что деталь загружена с обычными значениями
+        self.assertEqual(len(catalog), 1)
+        part = catalog.get("ENG-001")
+        self.assertEqual(part.part_id, "ENG-001")
+        self.assertEqual(part.name, "Двигатель")
+        self.assertEqual(part.category, "Силовая установка")
+        self.assertEqual(part.year, 2020)
+        self.assertEqual(part.manufacturer, "Неизвестный производитель")
+        self.assertEqual(part.weight_kg, 1.0)
+
+    def test_atomic_load_on_error_v2(self):
+        """Тест атомарности: при ошибке загрузки существующий каталог не изменяется"""
+        # сначала создаем валидный файл
+        valid_data = {
+            "format_version": 2,
+            "items": [
+                {
+                    "part_id": "ENG-001",
+                    "name": "Двигатель",
+                    "category": "Силовая установка",
+                    "year": 2020,
+                    "manufacturer": "Rolls-Royce",
+                    "weight_kg": 1500.0,
+                }
+            ],
+        }
+
+        with open(self.filepath, "w", encoding="utf-8") as f:
+            json.dump(valid_data, f)
+
+        # загружаем валидный каталог
+        original_catalog = load_catalog(self.filepath)
+        self.assertEqual(len(original_catalog), 1)
+
+        # теперь перезаписываем файл невалидными данными
+        invalid_data = {
+            "format_version": 2,
+            "items": [
+                {
+                    "part_id": "ENG-002",
+                    "name": "Крыло",
+                    "category": "Планер",
+                    "year": 2021,
+                    "manufacturer": "Boeing",
+                    "weight_kg": 500.0,
+                },
+                {
+                    "part_id": "",  # Невалидный ID
+                    "name": "Невалидная деталь",
+                    "category": "Тест",
+                    "year": 2022,
+                    "manufacturer": "Test",
+                    "weight_kg": 100.0,
+                },
+            ],
+        }
+
+        with open(self.filepath, "w", encoding="utf-8") as f:
+            json.dump(invalid_data, f)
+
+        # пытаемся загрузить - должна быть ошибка
+        with self.assertRaises(CorruptedFileError):
+            load_catalog(self.filepath)
+
+        # проверяем, что исходный каталог не изменился
+        self.assertEqual(len(original_catalog), 1)
+        self.assertIn("ENG-001", original_catalog)
 
 
 if __name__ == "__main__":
