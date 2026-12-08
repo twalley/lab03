@@ -4,8 +4,7 @@ from .catalog import Catalog
 from .exceptions import CorruptedFileError, InvalidEntityError, UnsupportedVersionError
 from .models import AircraftPart
 
-# если добавим новое поле в AircraftPart, увеличим версию до 2
-CURRENT_FORMAT_VERSION = 1
+CURRENT_FORMAT_VERSION = 2
 
 
 def save_catalog(catalog: Catalog, filepath: str) -> None:
@@ -59,12 +58,6 @@ def load_catalog(filepath: str) -> Catalog:
     if "format_version" not in data:
         raise CorruptedFileError("Отсутствует поле format_version")
 
-    if data["format_version"] != CURRENT_FORMAT_VERSION:
-        raise UnsupportedVersionError(
-            f"Неподдерживаемая версия формата: {data['format_version']}."
-            f"Ожидается: {CURRENT_FORMAT_VERSION}"
-        )
-
     if "items" not in data:
         raise CorruptedFileError("Отсутствует поле items")
 
@@ -72,7 +65,23 @@ def load_catalog(filepath: str) -> Catalog:
     if not isinstance(data["items"], list):
         raise CorruptedFileError("Поле items должно быть списком")
 
-    # создаём новый каталог, не изменяем существующий
+    version = data["format_version"]
+
+    if version == 1:
+        # миграция с версии 1 на 2: добавляем значения по умолчанию для новых полей
+
+        for item in data["items"]:
+            if isinstance(item, dict):
+                item.setdefault("manufacturer", "Неизвестный производитель")
+                item.setdefault("weight_kg", 1.0)
+
+    elif version != CURRENT_FORMAT_VERSION:
+        raise UnsupportedVersionError(
+            f"Неподдерживаемая версия формата: {version}. "  # <-- Добавлен пробел после точки
+            f"Ожидается: {CURRENT_FORMAT_VERSION}"
+        )
+
+    # создаем новый каталог, не изменяем существующий
     new_catalog = Catalog()
 
     # загружаем все детали в новый каталог
